@@ -60,6 +60,8 @@ public final class AppModel {
     /// The shots just deleted, offered back in the undo toast until it times out.
     public internal(set) var undoableDeletes: [Shot] = []
     @ObservationIgnored private var undoTimeout: Task<Void, Never>?
+    /// Shots on their way to Recently Deleted. Off screen already; reloads keep them off.
+    public internal(set) var deleting: Set<Shot.ID> = []
     /// How long the undo toast stays up.
     public static let undoWindow: Duration = .seconds(5)
 
@@ -176,10 +178,10 @@ public final class AppModel {
             // A newer reload replaced this one, or the user moved on while it ran (a recat's
             // reload can finish after a scope change); drop the stale result.
             guard !Task.isCancelled, scope == self.scope, search == searchText else { return }
-            self.shots = shots
+            self.shots = shots.filter { !deleting.contains($0.id) }
             self.counts = counts
             self.failedJobs = failedJobs
-            self.recentShots = recentShots
+            self.recentShots = recentShots.filter { !deleting.contains($0.id) }
             setupError = nil
         } catch {
             guard !Task.isCancelled else { return }
@@ -368,22 +370,38 @@ public final class AppModel {
         await delete([shot])
     }
 
-    /// Puts the shots in Recently Deleted and offers them back in the undo toast.
+    /// Puts the shots in Recently Deleted and offers them back in the undo toast. They leave
+    /// the screen at once and are deleted together; any that fail come back with the reload.
     public func delete(_ doomed: [Shot]) async {
+        let doomed = doomed.filter { !deleting.contains($0.id) }
         guard !doomed.isEmpty, ensureEngine() else { return }
-        var deleted: [Shot] = []
-        for shot in doomed {
-            do {
-                try await daemon.delete(shotID: shot.id)
-            } catch {
-                lastError = error.localizedDescription
-                break
+        dismissUndo()
+        deleting.formUnion(doomed.map(\.id))
+        for shot in doomed { drop(shot) }
+
+        var deleted: [Shot] = [], failures: [String] = []
+        await withTaskGroup(of: (Shot, String?).self) { group in
+            for shot in doomed {
+                group.addTask { [daemon] in
+                    do {
+                        try await daemon.delete(shotID: shot.id)
+                        return (shot, nil)
+                    } catch {
+                        return (shot, error.localizedDescription)
+                    }
+                }
             }
-            drop(shot)
-            deleted.append(shot)
+            for await (shot, failure) in group {
+                if let failure { failures.append(failure) } else { deleted.append(shot) }
+            }
         }
+
+        deleting.subtract(doomed.map(\.id))
         if !deleted.isEmpty { offerUndo(deleted) }
         await reload()
+        if let first = failures.first {
+            lastError = failures.count == 1 ? first : "\(failures.count) screenshots couldn't be deleted. The first error: \(first)"
+        }
     }
 
     /// Restores the shots in the undo toast.

@@ -34,13 +34,14 @@ struct ContentView: View {
                 }
                 .navigationTitle(model.scope.title)
                 .overlay(alignment: .bottom) {
-                    if !model.undoableDeletes.isEmpty {
-                        UndoToast(shots: model.undoableDeletes)
+                    if !model.deleting.isEmpty || !model.undoableDeletes.isEmpty {
+                        UndoToast(deleting: model.deleting.count, shots: model.undoableDeletes)
                             .padding(.bottom, 20)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(.smooth(duration: 0.25), value: model.undoableDeletes)
+                .animation(.smooth(duration: 0.25), value: model.deleting.isEmpty)
                 .background { Backdrop() }
                 // Let the backdrop show through the title bar instead of an opaque strip.
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -168,24 +169,33 @@ struct ContentView: View {
     }
 }
 
-/// "Deleted …" with Undo (⌘Z) along the bottom of the window, for `AppModel.undoWindow`.
+/// "Deleting …" with a spinner while a delete runs, then "Deleted …" with Undo (⌘Z) along
+/// the bottom of the window, for `AppModel.undoWindow`.
 private struct UndoToast: View {
     @Environment(AppModel.self) private var model
+    /// How many shots are still on their way to Recently Deleted.
+    let deleting: Int
     let shots: [Shot]
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(shots.count == 1 ? "Deleted “\(shots[0].displayTitle)”" : "Deleted \(shots.count) screenshots")
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Button("Undo") { Task { await model.undoDelete() } }
-                .keyboardShortcut("z")
-                .buttonStyle(.glassProminent)
-                .clickable()
+            if deleting > 0 {
+                ProgressView().controlSize(.small)
+                Text(deleting == 1 ? "Deleting 1 screenshot…" : "Deleting \(deleting) screenshots…")
+                    .monospacedDigit()
+            } else {
+                Text(shots.count == 1 ? "Deleted “\(shots[0].displayTitle)”" : "Deleted \(shots.count) screenshots")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Button("Undo") { Task { await model.undoDelete() } }
+                    .keyboardShortcut("z")
+                    .buttonStyle(.glassProminent)
+                    .clickable()
+            }
         }
         .padding(.leading, 16)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .padding(.trailing, deleting > 0 ? 16 : 6)
+        .padding(.vertical, deleting > 0 ? 10 : 6)
         .frame(maxWidth: 420)
         .glassEffect(.regular, in: .capsule)
     }
