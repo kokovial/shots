@@ -20,7 +20,7 @@
 Shots is built from source.
 
 ```bash
-git clone https://github.com/wevial/shots.git
+git clone https://github.com/kokovial/shots.git
 ```
 
 ```bash

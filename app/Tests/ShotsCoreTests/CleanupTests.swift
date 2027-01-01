@@ -27,7 +27,7 @@ struct ScratchHintTests {
         #expect(scratchHints(ctx, scratchApps: apps).first?.hasPrefix("the browser tab is a local, development or preview build") == true)
     }
 
-    @Test(arguments: ["https://github.com/wevial/shots/pull/1", "https://www.relos.com/transaction/1", "https://developer.apple.com/"])
+    @Test(arguments: ["https://github.com/kokovial/shots/pull/1", "https://www.relos.com/transaction/1", "https://developer.apple.com/"])
     func productionHosts(_ url: String) {
         let ctx = appContext(bundleId: "company.thebrowser.dia", appName: "Dia", url: url)
         #expect(scratchHints(ctx, scratchApps: apps).isEmpty)
